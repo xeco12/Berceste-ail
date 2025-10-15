@@ -1,0 +1,304 @@
+from flask import Flask, jsonify, request, render_template_string
+from flask_cors import CORS
+import json
+from datetime import datetime
+
+app = Flask(__name__)
+CORS(app)
+
+# Veritabanı simulasyonu
+bot_data = {
+    'total_users': 1247,
+    'total_groups': 82,
+    'total_messages': 45200,
+    'security_events': 23,
+    'warnings': 7,
+    'banned_users': 12,
+    'groups': [
+        {
+            'id': 1,
+            'name': '💻 Web Geliştirme',
+            'creator': 'Ahmet Yılmaz',
+            'members': 234,
+            'status': 'Aktif'
+        },
+        {
+            'id': 2,
+            'name': '🎨 Grafik Tasarım',
+            'creator': 'Fatma Kaya',
+            'members': 156,
+            'status': 'Aktif'
+        },
+        {
+            'id': 3,
+            'name': '🚀 Startup Hub',
+            'creator': 'Mehmet Demir',
+            'members': 89,
+            'status': 'Uyarı Var'
+        }
+    ],
+    'users': [
+        {
+            'id': 1,
+            'name': 'Ali Çetin',
+            'messages': 245,
+            'level': 4,
+            'status': 'Normal'
+        },
+        {
+            'id': 2,
+            'name': 'Zeynep Şahin',
+            'messages': 156,
+            'level': 3,
+            'status': 'Normal'
+        }
+    ],
+    'settings': {
+        'spam_filter': True,
+        'link_filter': False,
+        'adult_filter': False
+    }
+}
+
+# ============ API ENDPOINTS ============
+
+@app.route('/')
+def dashboard():
+    """Dashboard HTML'i sun"""
+    return """
+    <!DOCTYPE html>
+    <html lang="tr">
+    <head>
+        <meta charset="UTF-8">
+        <title>🤖 Bot Dashboard</title>
+        <link rel="stylesheet" href="/static/style.css">
+    </head>
+    <body>
+        <div id="app"></div>
+        <script src="/static/app.js"></script>
+    </body>
+    </html>
+    """
+
+@app.route('/api/dashboard')
+def get_dashboard():
+    """Dashboard verilerini getir"""
+    return jsonify({
+        'status': 'success',
+        'data': {
+            'total_users': bot_data['total_users'],
+            'total_groups': bot_data['total_groups'],
+            'total_messages': bot_data['total_messages'],
+            'security_events': bot_data['security_events'],
+            'warnings': bot_data['warnings'],
+            'banned_users': bot_data['banned_users']
+        }
+    })
+
+@app.route('/api/groups')
+def get_groups():
+    """Tüm grupları getir"""
+    return jsonify({
+        'status': 'success',
+        'data': bot_data['groups']
+    })
+
+@app.route('/api/groups/<int:group_id>')
+def get_group(group_id):
+    """Belirli grubu getir"""
+    group = next((g for g in bot_data['groups'] if g['id'] == group_id), None)
+    if group:
+        return jsonify({
+            'status': 'success',
+            'data': group
+        })
+    return jsonify({'status': 'error', 'message': 'Grup bulunamadı'}), 404
+
+@app.route('/api/groups', methods=['POST'])
+def create_group():
+    """Yeni grup ekle"""
+    data = request.json
+    
+    new_group = {
+        'id': len(bot_data['groups']) + 1,
+        'name': data.get('name'),
+        'creator': data.get('creator'),
+        'members': 0,
+        'status': 'Aktif'
+    }
+    
+    bot_data['groups'].append(new_group)
+    bot_data['total_groups'] += 1
+    
+    return jsonify({
+        'status': 'success',
+        'message': 'Grup eklendi!',
+        'data': new_group
+    }), 201
+
+@app.route('/api/groups/<int:group_id>', methods=['DELETE'])
+def delete_group(group_id):
+    """Grup sil"""
+    bot_data['groups'] = [g for g in bot_data['groups'] if g['id'] != group_id]
+    bot_data['total_groups'] -= 1
+    
+    return jsonify({
+        'status': 'success',
+        'message': 'Grup silindi!'
+    })
+
+@app.route('/api/groups/<int:group_id>', methods=['PUT'])
+def update_group(group_id):
+    """Grubu güncelle"""
+    data = request.json
+    group = next((g for g in bot_data['groups'] if g['id'] == group_id), None)
+    
+    if group:
+        group.update(data)
+        return jsonify({
+            'status': 'success',
+            'message': 'Grup güncellendi!',
+            'data': group
+        })
+    
+    return jsonify({'status': 'error', 'message': 'Grup bulunamadı'}), 404
+
+@app.route('/api/users')
+def get_users():
+    """Tüm kullanıcıları getir"""
+    return jsonify({
+        'status': 'success',
+        'data': bot_data['users']
+    })
+
+@app.route('/api/users/search')
+def search_users():
+    """Kullanıcı ara"""
+    query = request.args.get('q', '').lower()
+    
+    results = [u for u in bot_data['users'] if query in u['name'].lower()]
+    
+    return jsonify({
+        'status': 'success',
+        'data': results
+    })
+
+@app.route('/api/users/<int:user_id>')
+def get_user(user_id):
+    """Belirli kullanıcıyı getir"""
+    user = next((u for u in bot_data['users'] if u['id'] == user_id), None)
+    if user:
+        return jsonify({
+            'status': 'success',
+            'data': user
+        })
+    return jsonify({'status': 'error', 'message': 'Kullanıcı bulunamadı'}), 404
+
+@app.route('/api/users/<int:user_id>/ban', methods=['POST'])
+def ban_user(user_id):
+    """Kullanıcıyı yasakla"""
+    user = next((u for u in bot_data['users'] if u['id'] == user_id), None)
+    if user:
+        user['status'] = 'Yasaklı'
+        bot_data['banned_users'] += 1
+        return jsonify({
+            'status': 'success',
+            'message': 'Kullanıcı yasaklandı!'
+        })
+    return jsonify({'status': 'error'}), 404
+
+@app.route('/api/settings')
+def get_settings():
+    """Ayarları getir"""
+    return jsonify({
+        'status': 'success',
+        'data': bot_data['settings']
+    })
+
+@app.route('/api/settings', methods=['PUT'])
+def update_settings():
+    """Ayarları güncelle"""
+    data = request.json
+    bot_data['settings'].update(data)
+    
+    return jsonify({
+        'status': 'success',
+        'message': 'Ayarlar güncellendi!',
+        'data': bot_data['settings']
+    })
+
+@app.route('/api/stats')
+def get_stats():
+    """İstatistikleri getir"""
+    return jsonify({
+        'status': 'success',
+        'data': {
+            'users': bot_data['total_users'],
+            'groups': bot_data['total_groups'],
+            'messages': bot_data['total_messages'],
+            'security': bot_data['security_events']
+        }
+    })
+
+@app.route('/api/logs')
+def get_logs():
+    """Güvenlik günlüğü getir"""
+    return jsonify({
+        'status': 'success',
+        'data': [
+            {
+                'time': '10:45',
+                'event': 'Yeni kullanıcı: Ali Çetin',
+                'type': 'info'
+            },
+            {
+                'time': '10:32',
+                'event': 'Spam mesaj tespit: 3 mesaj',
+                'type': 'warning'
+            },
+            {
+                'time': '10:15',
+                'event': 'Grup silinmişi: Test Grubu',
+                'type': 'danger'
+            }
+        ]
+    })
+
+@app.route('/api/health')
+def health_check():
+    """Bot sağlık durumu"""
+    return jsonify({
+        'status': 'success',
+        'bot_status': 'Aktif',
+        'uptime': '24 saat',
+        'memory': '125 MB'
+    })
+
+# ============ HATA YÖNETİMİ ============
+
+@app.errorhandler(404)
+def not_found(error):
+    return jsonify({
+        'status': 'error',
+        'message': 'Sayfa bulunamadı!'
+    }), 404
+
+@app.errorhandler(500)
+def server_error(error):
+    return jsonify({
+        'status': 'error',
+        'message': 'Sunucu hatası!'
+    }), 500
+
+if __name__ == '__main__':
+    print("╔═════════════════════════════════════╗")
+    print("║  🚀 BOT DASHBOARD SERVER BAŞLADI    ║")
+    print("║  http://localhost:5000              ║")
+    print("╚═════════════════════════════════════╝")
+    
+    app.run(
+        debug=True,
+        host='0.0.0.0',
+        port=5000,
+        threaded=True
+    )
